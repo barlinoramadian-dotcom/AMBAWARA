@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "AMBAWARA.SYS"
+description = "Aplikasi internal bergaya terminal untuk memvalidasi access key, mengekstrak baris dari teks mentah, mencocokkan File Ress dengan data valid, menyimpan history, dan mengekspor hasil secara aman."
+version = "1.0.0"
+id = "artifacts/ambawara-sys"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 19323
+
+[services.development]
+run = "pnpm --filter @workspace/ambawara-sys run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/ambawara-sys", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/ambawara-sys/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "19323"
+BASE_PATH = "/"

@@ -1,0 +1,1 @@
+- [OpenAPI integer compatibility](openapi-integer-compatibility.md) — this workspace's Zod generator emits `z.int()` for OpenAPI integers, but the installed Zod version may require numeric schemas with `multipleOf: 1`.

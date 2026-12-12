@@ -1,0 +1,306 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: auth
+    description: Access key session operations
+  - name: files
+    description: Text processing and history operations
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /auth/validate:
+    post:
+      operationId: validateAccessKey
+      tags: [auth]
+      summary: Validate an access key and create a session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccessKeyInput"
+      responses:
+        "200":
+          description: Valid session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "401":
+          description: Invalid or expired access key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /auth/session:
+    get:
+      operationId: getSession
+      tags: [auth]
+      summary: Get the active session
+      responses:
+        "200":
+          description: Active session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "401":
+          description: Invalid session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /files/paste-extract:
+    post:
+      operationId: pasteExtract
+      tags: [files]
+      summary: Extract matching lines from raw text
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasteExtractInput"
+      responses:
+        "200":
+          description: Extraction result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcessResult"
+        "400":
+          description: Invalid input or regex
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /files/sortir:
+    post:
+      operationId: sortir
+      tags: [files]
+      summary: Match valid data against original Ress lines
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SortirInput"
+      responses:
+        "200":
+          description: Local matching result and AI verification statuses
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SortirResult"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /files/history:
+    get:
+      operationId: listHistory
+      tags: [files]
+      summary: List history belonging to the active session
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [sortir, paste_extract]
+      responses:
+        "200":
+          description: Session history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HistoryItem"
+  /files/history/{id}:
+    delete:
+      operationId: deleteHistory
+      tags: [files]
+      summary: Delete a history item owned by the active session
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: number
+            multipleOf: 1
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: History item not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /files/download/{token}:
+    get:
+      operationId: downloadFile
+      tags: [files]
+      summary: Download a generated text file
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Text file
+          content:
+            text/plain:
+              schema:
+                type: string
+        "404":
+          description: Download not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+    AccessKeyInput:
+      type: object
+      properties:
+        accessKey:
+          type: string
+          minLength: 1
+          maxLength: 256
+      required: [accessKey]
+    Session:
+      type: object
+      properties:
+        token:
+          type: string
+        keyLabel:
+          type: string
+        role:
+          type: string
+          enum: [owner, user]
+        expiresAt:
+          type: string
+          format: date-time
+      required: [token, keyLabel, role, expiresAt]
+    PasteExtractInput:
+      type: object
+      properties:
+        source:
+          type: string
+          maxLength: 1000000
+        pattern:
+          type: string
+          maxLength: 500
+        mode:
+          type: string
+          enum: [starts_with, ends_with, contains, after_line, regex]
+        includeSearch:
+          type: boolean
+        filename:
+          type: string
+          maxLength: 120
+      required: [source, pattern, mode, includeSearch, filename]
+    SortirInput:
+      type: object
+      properties:
+        ress:
+          type: string
+          maxLength: 2000000
+        valid:
+          type: string
+          maxLength: 1000000
+        filename:
+          type: string
+          maxLength: 120
+      required: [ress, valid, filename]
+    ProcessResult:
+      type: object
+      properties:
+        kind:
+          type: string
+        filename:
+          type: string
+        content:
+          type: string
+        count:
+          type: number
+          multipleOf: 1
+        token:
+          type: string
+      required: [kind, filename, content, count, token]
+    SortirResult:
+      allOf:
+        - $ref: "#/components/schemas/ProcessResult"
+        - type: object
+          properties:
+            ai:
+              type: object
+              properties:
+                chatGpt:
+                  type: string
+                  enum: [ok, failed, skipped]
+                gemini:
+                  type: string
+                  enum: [ok, failed, skipped]
+              required: [chatGpt, gemini]
+          required: [ai]
+    HistoryItem:
+      type: object
+      properties:
+        id:
+          type: number
+          multipleOf: 1
+        kind:
+          type: string
+          enum: [sortir, paste_extract]
+        filename:
+          type: string
+        content:
+          type: string
+        count:
+          type: number
+          multipleOf: 1
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, kind, filename, content, count, createdAt]
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required: [error]
+

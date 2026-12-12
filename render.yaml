@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: ambawara-sites
+    runtime: node
+    plan: free
+    buildCommand: >-
+      corepack enable &&
+      corepack prepare pnpm@10.6.5 --activate &&
+      pnpm install --frozen-lockfile &&
+      PORT=10000 BASE_PATH=/ pnpm --filter @workspace/ambawara-sys build &&
+      pnpm --filter @workspace/api-server build
+    startCommand: pnpm --filter @workspace/api-server start
+    healthCheckPath: /api/healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: DATABASE_URL
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: AMBAWARA_ACCESS_KEY
+        sync: false
