@@ -18,23 +18,65 @@ import {
 const router: IRouter = Router();
 const SESSION_TTL_MS = 1000 * 60 * 60 * 12;
 const DOWNLOAD_TTL_MS = 1000 * 60 * 60;
-const sessionSecret = process.env.SESSION_SECRET ?? "ambawara-development-secret";
+const sessionSecret: string = process.env.SESSION_SECRET || (() => {
+  throw new Error("SESSION_SECRET wajib diatur.");
+})();
 const configuredKey = process.env.AMBAWARA_ACCESS_KEY ?? "AMBAWARA-OWNER-2026";
-const sessions = new Map<string, { sessionId: string; role: "owner" | "user"; keyLabel: string; expiresAt: number }>();
+
 
 function clean(value: string) {
   return value.replace(/^\uFEFF/, "").replace(/[\u200B-\u200D\u2060\u00A0]/g, " ").trim();
 }
 
-function sessionFrom(req: Request) {
+type SessionPayload = {
+  sessionId: string;
+  role: "owner" | "user";
+  keyLabel: string;
+  expiresAt: number;
+};
+
+function sessionFrom(req: Request): SessionPayload | null {
   const token = req.header("x-session-token");
   if (!token) return null;
-  const session = sessions.get(token);
-  if (!session || session.expiresAt <= Date.now()) {
-    if (session) sessions.delete(token);
+
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+
+  const [data, signature] = parts;
+
+  const expected = crypto
+    .createHmac("sha256", sessionSecret)
+    .update(data)
+    .digest();
+
+  const actual = Buffer.from(signature, "base64url");
+
+  if (
+    actual.length !== expected.length ||
+    !crypto.timingSafeEqual(actual, expected)
+  ) {
     return null;
   }
-  return session;
+
+  try {
+    const payload = JSON.parse(
+      Buffer.from(data, "base64url").toString("utf8")
+    ) as SessionPayload;
+
+    if (
+      typeof payload.sessionId !== "string" ||
+      typeof payload.expiresAt !== "number" ||
+      !["owner", "user"].includes(payload.role) ||
+      typeof payload.keyLabel !== "string" ||
+      payload.expiresAt <= Date.now()
+    ) {
+      return null;
+    }
+
+    return payload;
+  } catch {
+    return null;
+  }
 }
 
 function requireSession(req: Request, res: Response) {
@@ -52,8 +94,15 @@ function safeFilename(filename: string, fallback: string) {
   return finalName.toLowerCase().endsWith(".txt") ? finalName : `${finalName}.txt`;
 }
 
-function tokenFor(value: string) {
-  return crypto.createHmac("sha256", sessionSecret).update(value).digest("hex");
+function tokenFor(payload: SessionPayload) {
+  const data = Buffer.from(JSON.stringify(payload)).toString("base64url");
+
+  const signature = crypto
+    .createHmac("sha256", sessionSecret)
+    .update(data)
+    .digest("base64url");
+
+  return `${data}.${signature}`;
 }
 
 function linesOf(value: string) {
@@ -66,16 +115,22 @@ router.post("/auth/validate", async (req, res) => {
   if (parsed.data.accessKey !== configuredKey) {
     return res.status(401).json({ error: "Key akses salah atau sudah kedaluwarsa." });
   }
-  const expiresAt = Date.now() + SESSION_TTL_MS;
-  const sessionId = crypto.randomUUID();
-  const token = tokenFor(`${sessionId}:${expiresAt}:${crypto.randomUUID()}`);
-  sessions.set(token, { sessionId, role: "owner", keyLabel: "OWNER / KEY AKTIF", expiresAt });
-  return res.json({
-    token,
-    keyLabel: "OWNER / KEY AKTIF",
-    role: "owner",
-    expiresAt: new Date(expiresAt).toISOString(),
-  });
+ const expiresAt = Date.now() + SESSION_TTL_MS;
+const sessionId = crypto.randomUUID();
+
+const token = tokenFor({
+  sessionId,
+  role: "owner",
+  keyLabel: "OWNER / KEY AKTIF",
+  expiresAt,
+});
+
+return res.json({
+  token,
+  keyLabel: "OWNER / KEY AKTIF",
+  role: "owner",
+  expiresAt: new Date(expiresAt).toISOString(),
+});
 });
 
 router.get("/auth/session", (req, res) => {
